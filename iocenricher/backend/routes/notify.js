@@ -1,10 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const axios = require('axios');
+const { parseSlackWebhook } = require('../services/slackWebhook');
 
 router.post('/notify/slack', async (req, res) => {
-  const { webhookUrl, result } = req.body;
-  if (!webhookUrl || !result) return res.status(400).json({ error: 'webhookUrl and result required' });
+  const { webhookUrl, result } = req.body || {};
+  const destination = parseSlackWebhook(webhookUrl);
+  if (!destination) return res.status(400).json({ error: 'Only official Slack webhooks are accepted.' });
+  if (!result || typeof result.indicator !== 'string' || result.indicator.length > 2048 || !result.risk || typeof result.risk !== 'object') {
+    return res.status(400).json({ error: 'Invalid result.' });
+  }
 
   const riskEmoji = { CRÍTICO: '🚨', ALTO: '⚠️', MÉDIO: '🔶', BAIXO: '✅' };
   const emoji = riskEmoji[result.risk?.level] || '🔍';
@@ -44,10 +49,10 @@ router.post('/notify/slack', async (req, res) => {
   };
 
   try {
-    await axios.post(webhookUrl, payload, { timeout: 8000 });
+    await axios.post(destination.href, payload, { timeout: 8000, maxRedirects: 0 });
     res.json({ success: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(502).json({ error: 'Could not deliver the notification.' });
   }
 });
 
